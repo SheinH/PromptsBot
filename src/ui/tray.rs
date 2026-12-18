@@ -79,7 +79,7 @@ impl TrayIcon {
         }
     }
 
-    pub fn show_menu(&self, state: &ConnectionState, popup_visible: bool, muted: bool) {
+    pub fn show_menu_for(hwnd: HWND, state: &ConnectionState, popup_visible: bool, muted: bool) {
         unsafe {
             let Ok(menu) = CreatePopupMenu() else {
                 return;
@@ -105,14 +105,14 @@ impl TrayIcon {
 
             let mut pt = POINT::default();
             let _ = GetCursorPos(&mut pt);
-            let _ = SetForegroundWindow(self.hwnd);
+            let _ = SetForegroundWindow(hwnd);
             let _ = TrackPopupMenu(
                 menu,
                 TPM_RIGHTBUTTON | TPM_BOTTOMALIGN | TPM_LEFTALIGN,
                 pt.x,
                 pt.y,
                 0,
-                self.hwnd,
+                hwnd,
                 None,
             );
             let _ = DestroyMenu(menu);

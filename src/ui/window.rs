@@ -38,8 +38,9 @@ use crate::prompt::{PromptItem, PromptStatus};
 use crate::ui::cards::{compute_layouts, hit_test, CardLayout, HitTarget, HEADER_HEIGHT};
 use crate::ui::renderer::GlassRenderer;
 use crate::ui::settings::{
-    open_settings, open_url_in_browser, set_status_text, take_last_form, WM_SETTINGS_INVITE,
-    WM_SETTINGS_SAVED, WM_SETTINGS_TEST,
+    apply_probe_result, on_gateway_connected, on_gateway_error, open_settings, open_url_in_browser,
+    set_status_text, take_last_form, WM_SETTINGS_INVITE, WM_SETTINGS_PROBE, WM_SETTINGS_SAVED,
+    WM_SETTINGS_TEST,
 };
 use crate::ui::tray::{
     TrayIcon, ID_TRAY_QUIT, ID_TRAY_SETTINGS, ID_TRAY_TOGGLE_MUTE, ID_TRAY_TOGGLE_POPUP,
@@ -238,9 +239,9 @@ fn handle_worker_events(state: &mut AppState) {
             }
             WorkerEvent::Status(s) => {
                 match &s {
-                    ConnectionState::Connected => set_status_text("Connected! Listening for new messages."),
+                    ConnectionState::Connected => on_gateway_connected(),
                     ConnectionState::Connecting => set_status_text("Connecting to Discord Gateway…"),
-                    ConnectionState::Error(msg) => set_status_text(msg),
+                    ConnectionState::Error(msg) => on_gateway_error(msg),
                     ConnectionState::Disconnected => {}
                 }
                 state.conn_state = s;
@@ -254,10 +255,15 @@ fn handle_worker_events(state: &mut AppState) {
             WorkerEvent::InviteUrl(res) => match res {
                 Ok(url) => {
                     open_url_in_browser(&url);
-                    set_status_text("Opened invite link in your browser (permissions pre-checked).");
+                    set_status_text(
+                        "Opened invite link! Authorize the bot and channels will load automatically.",
+                    );
                 }
                 Err(err) => set_status_text(&err),
             },
+            WorkerEvent::BotProbe(res) => {
+                apply_probe_result(res);
+            }
         }
     }
     if dirty {
@@ -378,11 +384,16 @@ unsafe extern "system" fn popup_wndproc(
         WM_APP_TRAY => {
             let event = (lparam.0 & 0xFFFF) as u32;
             if event == WM_RBUTTONUP || event == WM_LBUTTONUP {
-                APP.with(|cell| {
-                    if let Some(state) = cell.borrow().as_ref() {
-                        state.tray.show_menu(&state.conn_state, state.popup_visible, state.muted);
-                    }
+                // Copy state and release RefCell borrow BEFORE TrackPopupMenu runs a nested
+                // message loop (otherwise WM_TIMER / WM_APP_EVENT re-entry panics).
+                let snapshot = APP.with(|cell| {
+                    cell.borrow()
+                        .as_ref()
+                        .map(|s| (s.conn_state.clone(), s.popup_visible, s.muted))
                 });
+                if let Some((conn_state, popup_visible, muted)) = snapshot {
+                    TrayIcon::show_menu_for(hwnd, &conn_state, popup_visible, muted);
+                }
             }
             LRESULT(0)
         }
@@ -482,6 +493,18 @@ unsafe extern "system" fn popup_wndproc(
             }
             LRESULT(0)
         }
+        WM_SETTINGS_PROBE => {
+            if let Some((tok, _ch, _muted)) = take_last_form() {
+                if !tok.is_empty() {
+                    APP.with(|cell| {
+                        if let Some(state) = cell.borrow().as_ref() {
+                            let _ = state.cmd_tx.send(UiCommand::ProbeBot { token: tok });
+                        }
+                    });
+                }
+            }
+            LRESULT(0)
+        }
         WM_MOUSEMOVE => {
             let x_px = (lparam.0 & 0xFFFF) as i16 as f32;
             let y_px = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
@@ -529,6 +552,12 @@ unsafe extern "system" fn popup_wndproc(
                             relayout_and_position(state, None);
                             state.needs_recapture = true;
                             draw_now(state);
+                        }
+                        HitTarget::OpenSettings => {
+                            let tok = state.bot_token.clone();
+                            let ch = state.channel_id;
+                            let muted = state.muted;
+                            open_settings(hwnd, &tok, ch, muted);
                         }
                         HitTarget::Undo => {
                             if let Some(entry) = state.undo_stack.pop() {
