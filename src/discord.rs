@@ -406,6 +406,25 @@ pub fn spawn_worker(
                                     shared_clone.bridge.send(WorkerEvent::TestResult(res));
                                 });
                             }
+                            UiCommand::GenerateInviteUrl { token } => {
+                                let shared_clone = shared.clone();
+                                tokio::spawn(async move {
+                                    let http = Http::new(token.trim());
+                                    let res = http
+                                        .get_current_user()
+                                        .await
+                                        .map(|me| {
+                                            // Exact permissions bitmask:
+                                            //   View Channels (1024) + Read Message History (65536) + Add Reactions (64) = 66624
+                                            format!(
+                                                "https://discord.com/oauth2/authorize?client_id={}&scope=bot&permissions=66624",
+                                                me.id.get()
+                                            )
+                                        })
+                                        .map_err(|e| format!("Invalid bot token: {e}"));
+                                    shared_clone.bridge.send(WorkerEvent::InviteUrl(res));
+                                });
+                            }
                             UiCommand::MarkCopied { message_id, react } => {
                                 {
                                     let db = shared.storage.lock().unwrap();

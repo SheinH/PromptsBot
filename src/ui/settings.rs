@@ -18,12 +18,29 @@ const ID_MUTE_CHECK: isize = 203;
 const ID_SAVE_BTN: isize = 204;
 const ID_TEST_BTN: isize = 205;
 const ID_STATUS_LABEL: isize = 206;
+const ID_DEV_PORTAL_BTN: isize = 207;
+const ID_INVITE_BTN: isize = 208;
 
 const BST_CHECKED: usize = 1;
 const BST_UNCHECKED: usize = 0;
 
 pub const WM_SETTINGS_SAVED: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 201;
 pub const WM_SETTINGS_TEST: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 202;
+pub const WM_SETTINGS_INVITE: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 203;
+
+pub fn open_url_in_browser(url: &str) {
+    let wide = to_wide(url);
+    unsafe {
+        let _ = windows::Win32::UI::Shell::ShellExecuteW(
+            None,
+            w!("open"),
+            PCWSTR(wide.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOW,
+        );
+    }
+}
 
 struct SettingsControls {
     parent_hwnd: HWND,
@@ -101,7 +118,7 @@ pub fn open_settings(parent_hwnd: HWND, current_token: &str, current_channel: Op
             260,
             220,
             460,
-            270,
+            306,
             parent_hwnd,
             None,
             hinst,
@@ -148,7 +165,7 @@ pub fn open_settings(parent_hwnd: HWND, current_token: &str, current_channel: Op
         let _ = CreateWindowExW(
             Default::default(),
             w!("STATIC"),
-            w!("Channel ID (#prompts):"),
+            w!("Channel ID or link (#prompts):"),
             WS_CHILD | WS_VISIBLE,
             20,
             76,
@@ -203,11 +220,41 @@ pub fn open_settings(parent_hwnd: HWND, current_token: &str, current_channel: Op
         let _ = CreateWindowExW(
             Default::default(),
             w!("BUTTON"),
-            w!("Test connection"),
+            w!("Open Dev Portal"),
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_PUSHBUTTON as u32),
-            190,
+            20,
             168,
             124,
+            28,
+            hwnd,
+            HMENU(ID_DEV_PORTAL_BTN as *mut _),
+            hinst,
+            None,
+        );
+
+        let _ = CreateWindowExW(
+            Default::default(),
+            w!("BUTTON"),
+            w!("Invite Bot…"),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_PUSHBUTTON as u32),
+            152,
+            168,
+            100,
+            28,
+            hwnd,
+            HMENU(ID_INVITE_BTN as *mut _),
+            hinst,
+            None,
+        );
+
+        let _ = CreateWindowExW(
+            Default::default(),
+            w!("BUTTON"),
+            w!("Test"),
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_PUSHBUTTON as u32),
+            260,
+            168,
+            76,
             28,
             hwnd,
             HMENU(ID_TEST_BTN as *mut _),
@@ -220,9 +267,9 @@ pub fn open_settings(parent_hwnd: HWND, current_token: &str, current_channel: Op
             w!("BUTTON"),
             w!("Save"),
             WS_CHILD | WS_VISIBLE | WS_TABSTOP | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_PUSHBUTTON as u32),
-            324,
+            344,
             168,
-            100,
+            80,
             28,
             hwnd,
             HMENU(ID_SAVE_BTN as *mut _),
@@ -233,12 +280,12 @@ pub fn open_settings(parent_hwnd: HWND, current_token: &str, current_channel: Op
         let status_label = CreateWindowExW(
             Default::default(),
             w!("STATIC"),
-            w!("Enter your bot token (stored in Windows Credential Manager) and channel ID."),
+            w!("Paste token (from Dev Portal) → click Invite Bot… → paste channel link → Save."),
             WS_CHILD | WS_VISIBLE,
             20,
-            204,
+            206,
             404,
-            22,
+            44,
             hwnd,
             HMENU(ID_STATUS_LABEL as *mut _),
             hinst,
@@ -268,7 +315,10 @@ unsafe extern "system" fn settings_wndproc(
     match msg {
         WM_COMMAND => {
             let id = (wparam.0 & 0xFFFF) as isize;
-            if id == ID_SAVE_BTN || id == ID_TEST_BTN {
+            if id == ID_DEV_PORTAL_BTN {
+                open_url_in_browser("https://discord.com/developers/applications");
+                set_status_text("Opened Developer Portal. Create app → Bot → Reset Token & enable Message Content Intent.");
+            } else if id == ID_SAVE_BTN || id == ID_TEST_BTN || id == ID_INVITE_BTN {
                 let captured = CONTROLS.with(|c| {
                     c.borrow().as_ref().map(|ctrl| {
                         let tok = get_text(ctrl.token_edit);
@@ -282,6 +332,9 @@ unsafe extern "system" fn settings_wndproc(
                     let notify = if id == ID_SAVE_BTN {
                         set_status_text("Saved. Connecting…");
                         WM_SETTINGS_SAVED
+                    } else if id == ID_INVITE_BTN {
+                        set_status_text("Opening pre-filled bot invite link…");
+                        WM_SETTINGS_INVITE
                     } else {
                         set_status_text("Testing connection…");
                         WM_SETTINGS_TEST

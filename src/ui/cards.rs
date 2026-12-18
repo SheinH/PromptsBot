@@ -38,14 +38,14 @@ pub enum HitTarget {
     None,
 }
 
-pub const HEADER_HEIGHT: f32 = 42.0;
+pub const HEADER_HEIGHT: f32 = 46.0;
 pub const WINDOW_PAD: f32 = 32.0;
-pub const CARD_GAP: f32 = 10.0;
-pub const CARD_PAD_X: f32 = 16.0;
-pub const CARD_PAD_TOP: f32 = 14.0;
-pub const CARD_PAD_BOTTOM: f32 = 12.0;
-pub const CARD_HEADER_H: f32 = 22.0;
-pub const CARD_FOOTER_H: f32 = 28.0;
+pub const CARD_GAP: f32 = 12.0;
+pub const CARD_PAD_X: f32 = 20.0;
+pub const CARD_PAD_TOP: f32 = 20.0;
+pub const CARD_PAD_BOTTOM: f32 = 20.0;
+pub const CARD_HEADER_H: f32 = 18.0;
+pub const CARD_FOOTER_H: f32 = 26.0;
 pub const CORNER_RADIUS: f32 = 20.0;
 
 /// Compute a rough deterministic layout for each card (in DIPs), with height
@@ -75,8 +75,9 @@ pub fn compute_layouts(
         };
 
         let est_lines = estimate_wrapped_lines(&display_text, chars_per_line).max(1);
-        let body_h = (est_lines as f32 * 18.5).clamp(20.0, 2200.0);
-        let card_h = CARD_PAD_TOP + CARD_HEADER_H + 6.0 + body_h + 8.0 + CARD_FOOTER_H + CARD_PAD_BOTTOM;
+        let body_h = (est_lines as f32 * 18.0).clamp(18.0, 2200.0);
+        // Vertical spacing = 12pt between header, body, and button row (per SwiftUI specs)
+        let card_h = CARD_PAD_TOP + CARD_HEADER_H + 12.0 + body_h + 12.0 + CARD_FOOTER_H + CARD_PAD_BOTTOM;
 
         let bounds = RectF {
             left: WINDOW_PAD,
@@ -85,7 +86,7 @@ pub fn compute_layouts(
             bottom: y - scroll_y + card_h,
         };
 
-        // Bottom-right HIG pill buttons: [✕ Reject]  [✓ Copy]
+        // Keep previous soft pill dimensions (26pt tall, 8pt gap)
         let btn_top = bounds.bottom - CARD_PAD_BOTTOM - 26.0;
         let btn_bot = bounds.bottom - CARD_PAD_BOTTOM;
         let copy_w = if item.copied { 84.0 } else { 72.0 };

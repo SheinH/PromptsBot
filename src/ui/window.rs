@@ -38,7 +38,8 @@ use crate::prompt::{PromptItem, PromptStatus};
 use crate::ui::cards::{compute_layouts, hit_test, CardLayout, HitTarget, HEADER_HEIGHT};
 use crate::ui::renderer::GlassRenderer;
 use crate::ui::settings::{
-    open_settings, set_status_text, take_last_form, WM_SETTINGS_SAVED, WM_SETTINGS_TEST,
+    open_settings, open_url_in_browser, set_status_text, take_last_form, WM_SETTINGS_INVITE,
+    WM_SETTINGS_SAVED, WM_SETTINGS_TEST,
 };
 use crate::ui::tray::{
     TrayIcon, ID_TRAY_QUIT, ID_TRAY_SETTINGS, ID_TRAY_TOGGLE_MUTE, ID_TRAY_TOGGLE_POPUP,
@@ -250,6 +251,13 @@ fn handle_worker_events(state: &mut AppState) {
                 Ok(msg) => set_status_text(&msg),
                 Err(err) => set_status_text(&err),
             },
+            WorkerEvent::InviteUrl(res) => match res {
+                Ok(url) => {
+                    open_url_in_browser(&url);
+                    set_status_text("Opened invite link in your browser (permissions pre-checked).");
+                }
+                Err(err) => set_status_text(&err),
+            },
         }
     }
     if dirty {
@@ -421,8 +429,8 @@ unsafe extern "system" fn popup_wndproc(
         }
         WM_SETTINGS_SAVED => {
             if let Some((tok, ch_str, muted)) = take_last_form() {
-                match ch_str.parse::<u64>() {
-                    Ok(ch_id) if !tok.is_empty() => {
+                match crate::app::parse_channel_id(&ch_str) {
+                    Some(ch_id) if !tok.is_empty() => {
                         let _ = credentials::save_bot_token(&tok);
                         APP.with(|cell| {
                             if let Some(state) = cell.borrow_mut().as_mut() {
@@ -437,15 +445,15 @@ unsafe extern "system" fn popup_wndproc(
                             }
                         });
                     }
-                    _ => set_status_text("Please enter a valid bot token and numeric channel ID."),
+                    _ => set_status_text("Please enter a valid bot token and channel ID or link."),
                 }
             }
             LRESULT(0)
         }
         WM_SETTINGS_TEST => {
             if let Some((tok, ch_str, _muted)) = take_last_form() {
-                match ch_str.parse::<u64>() {
-                    Ok(ch_id) if !tok.is_empty() => {
+                match crate::app::parse_channel_id(&ch_str) {
+                    Some(ch_id) if !tok.is_empty() => {
                         APP.with(|cell| {
                             if let Some(state) = cell.borrow().as_ref() {
                                 let _ = state.cmd_tx.send(UiCommand::TestConnection {
@@ -455,7 +463,21 @@ unsafe extern "system" fn popup_wndproc(
                             }
                         });
                     }
-                    _ => set_status_text("Enter a bot token and numeric channel ID first."),
+                    _ => set_status_text("Enter a bot token and channel ID or link first."),
+                }
+            }
+            LRESULT(0)
+        }
+        WM_SETTINGS_INVITE => {
+            if let Some((tok, _ch, _muted)) = take_last_form() {
+                if !tok.is_empty() {
+                    APP.with(|cell| {
+                        if let Some(state) = cell.borrow().as_ref() {
+                            let _ = state.cmd_tx.send(UiCommand::GenerateInviteUrl { token: tok });
+                        }
+                    });
+                } else {
+                    set_status_text("Paste your bot token first so I can generate the invite link.");
                 }
             }
             LRESULT(0)

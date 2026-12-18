@@ -17,6 +17,7 @@ pub enum WorkerEvent {
     NewPrompt(PromptItem),
     Status(ConnectionState),
     TestResult(Result<String, String>),
+    InviteUrl(Result<String, String>),
 }
 
 /// Commands sent from the Win32 UI thread to the background Tokio worker.
@@ -29,6 +30,9 @@ pub enum UiCommand {
     TestConnection {
         token: String,
         channel_id: u64,
+    },
+    GenerateInviteUrl {
+        token: String,
     },
     MarkCopied {
         message_id: u64,
@@ -62,5 +66,54 @@ pub fn play_arrival_sound() {
     use windows::core::w;
     unsafe {
         let _ = PlaySoundW(w!("SystemNotification"), None, SND_ALIAS | SND_ASYNC | SND_NODEFAULT);
+    }
+}
+
+/// Parse a Discord channel ID from:
+/// - Plain ID: `1583574322860003348`
+/// - `server_id/channel_id`
+/// - Full channel link: `https://discord.com/channels/<guild_id>/<channel_id>[/<msg_id>]`
+pub fn parse_channel_id(input: &str) -> Option<u64> {
+    let trimmed = input.trim().trim_end_matches('/');
+    if let Ok(id) = trimmed.parse::<u64>() {
+        return Some(id);
+    }
+    if let Some(rest) = trimmed
+        .strip_prefix("https://discord.com/channels/")
+        .or_else(|| trimmed.strip_prefix("https://ptb.discord.com/channels/"))
+        .or_else(|| trimmed.strip_prefix("https://canary.discord.com/channels/"))
+    {
+        let mut parts = rest.split('/');
+        let _guild = parts.next()?;
+        let channel = parts.next()?;
+        return channel.parse::<u64>().ok();
+    }
+    let parts: Vec<&str> = trimmed.split('/').filter(|s| !s.is_empty()).collect();
+    if parts.len() >= 2 {
+        return parts[1].parse::<u64>().ok();
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_channel_id;
+
+    #[test]
+    fn parses_plain_pair_and_full_discord_links() {
+        assert_eq!(parse_channel_id("1583574322860003348"), Some(1583574322860003348));
+        assert_eq!(
+            parse_channel_id("1583574289339121669/1583574322860003348"),
+            Some(1583574322860003348)
+        );
+        assert_eq!(
+            parse_channel_id("https://discord.com/channels/1583574289339121669/1583574322860003348"),
+            Some(1583574322860003348)
+        );
+        assert_eq!(
+            parse_channel_id("https://discord.com/channels/1583574289339121669/1583574322860003348/999"),
+            Some(1583574322860003348)
+        );
+        assert_eq!(parse_channel_id("not-an-id"), None);
     }
 }
