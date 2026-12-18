@@ -29,8 +29,8 @@ use windows::Win32::Graphics::DirectComposition::{
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, DWRITE_FACTORY_TYPE_SHARED,
-    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_NORMAL,
-    DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
+    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD,
+    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
     DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
     DWRITE_WORD_WRAPPING_WRAP,
 };
@@ -403,14 +403,14 @@ impl GlassRenderer {
         };
 
         let font_family = register_bundled_fonts();
-        // Measured macOS text styles (swiftui-prompt-panel-specs.md):
-        //   .headline = 13pt, .body = 13pt regular, .subheadline = 11pt regular, .large button = 13pt
+        // Measured macOS toast typography (swiftui-prompt-panel-specs.md):
+        //   Title = 13pt Bold (700), Body = 13pt Regular (400), Timestamp = 11pt Regular, Button = 13pt Regular
         let fmt_title = make_text_format(&dwrite, font_family, 13.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, true)?;
-        let fmt_meta = make_text_format(&dwrite, font_family, 11.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING, true)?;
+        let fmt_meta = make_text_format(&dwrite, font_family, 13.0, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING, true)?;
         let fmt_meta_right = make_text_format(&dwrite, font_family, 11.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING, true)?;
         let fmt_body = make_text_format(&dwrite, font_family, 13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING, false)?;
         let fmt_action = make_text_format(&dwrite, font_family, 12.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING, true)?;
-        let fmt_pill = make_text_format(&dwrite, font_family, 11.5, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, true)?;
+        let fmt_pill = make_text_format(&dwrite, font_family, 13.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER, true)?;
 
         let d2d_rt: ID2D1RenderTarget = d2d_ctx.cast()?;
         let mk_brush = |r: f32, g: f32, b: f32, a: f32| -> Result<ID2D1SolidColorBrush> {
@@ -419,26 +419,28 @@ impl GlassRenderer {
             }
         };
 
-        // Measured macOS Dark Mode colors (swiftui-prompt-panel-specs.md):
-        //   labelColor = white @ 85%, secondaryLabelColor = white @ 55%
-        //   controlAccentColor = #007AFF, systemRed = #FF4245, systemGreen = #30D158
-        let brush_white = mk_brush(1.0, 1.0, 1.0, 0.85)?;
+        // Measured macOS 27.2 Dark Toast colors (swiftui-prompt-panel-specs.md):
+        //   Title/Body = #FFFFFF, Timestamp = white @ 55%
+        //   Accept label+icon = #64F592 (brightened #30D158)
+        //   Reject label+icon = #FF8A86 (brightened #FF4245)
+        //   Both buttons share the SAME neutral dark fill: #545454 @ 64%
+        let brush_white = mk_brush(1.0, 1.0, 1.0, 1.0)?;
         let brush_muted = mk_brush(1.0, 1.0, 1.0, 0.55)?;
-        let brush_body = mk_brush(1.0, 1.0, 1.0, 0.85)?;
-        let brush_green = mk_brush(0.188, 0.820, 0.345, 1.0)?;
+        let brush_body = mk_brush(1.0, 1.0, 1.0, 1.0)?;
+        let brush_green = mk_brush(0.45, 0.96, 0.62, 1.0)?;
         let brush_yellow = mk_brush(0.98, 0.78, 0.25, 1.0)?;
-        let brush_red = mk_brush(1.000, 0.259, 0.271, 1.0)?;
+        let brush_red = mk_brush(1.00, 0.54, 0.52, 1.0)?;
         let brush_grey = mk_brush(1.0, 1.0, 1.0, 0.25)?;
         let brush_header_bg = mk_brush(0.08, 0.09, 0.13, 0.68)?;
-        // Keep previous translucent dulled tinted pills with hover states
-        let brush_btn_bg = mk_brush(1.0, 1.0, 1.0, 0.08)?;
-        let brush_btn_hover = mk_brush(1.0, 1.0, 1.0, 0.17)?;
-        let brush_btn_active = mk_brush(0.16, 0.49, 0.78, 0.26)?;
-        let brush_btn_active_hover = mk_brush(0.16, 0.49, 0.78, 0.46)?;
-        let brush_reject_bg = mk_brush(0.76, 0.29, 0.30, 0.22)?;
-        let brush_reject_hover = mk_brush(0.76, 0.29, 0.30, 0.42)?;
-        let brush_copied_bg = mk_brush(1.0, 1.0, 1.0, 0.10)?;
-        let brush_copied_hover = mk_brush(1.0, 1.0, 1.0, 0.20)?;
+        // Both buttons are completely uncolored/transparent neutral glass with colored text only.
+        let brush_btn_bg = mk_brush(1.0, 1.0, 1.0, 0.06)?;
+        let brush_btn_hover = mk_brush(1.0, 1.0, 1.0, 0.14)?;
+        let brush_btn_active = mk_brush(1.0, 1.0, 1.0, 0.06)?;
+        let brush_btn_active_hover = mk_brush(1.0, 1.0, 1.0, 0.14)?;
+        let brush_reject_bg = mk_brush(1.0, 1.0, 1.0, 0.06)?;
+        let brush_reject_hover = mk_brush(1.0, 1.0, 1.0, 0.14)?;
+        let brush_copied_bg = mk_brush(1.0, 1.0, 1.0, 0.04)?;
+        let brush_copied_hover = mk_brush(1.0, 1.0, 1.0, 0.12)?;
 
         let mut renderer = Self {
             device,
@@ -905,7 +907,7 @@ impl GlassRenderer {
         // Keep body text at full crisp contrast (white @ 85%) even on copied/dismissed cards.
         let body_brush = &self.brush_body;
 
-        // Sender name (.subheadline secondary)
+        // Title (13pt Bold, #FFFFFF, x14 y14 h16)
         self.draw_text(
             &item.sender,
             &self.fmt_meta,
@@ -913,34 +915,34 @@ impl GlassRenderer {
                 left: b.left + CARD_PAD_X,
                 top: b.top + CARD_PAD_TOP,
                 right: b.right - CARD_PAD_X - 70.0,
-                bottom: b.top + CARD_PAD_TOP + 18.0,
+                bottom: b.top + CARD_PAD_TOP + 16.0,
             },
-            &self.brush_muted,
+            &self.brush_white,
         );
 
-        // Timestamp flush right at top-right (no × mark)
+        // Timestamp flush right at x330, y16 h14
         let time_str = format_time(item.timestamp_unix);
         self.draw_text(
             &time_str,
             &self.fmt_meta_right,
             D2D_RECT_F {
                 left: b.right - CARD_PAD_X - 70.0,
-                top: b.top + CARD_PAD_TOP,
+                top: b.top + CARD_PAD_TOP + 2.0,
                 right: b.right - CARD_PAD_X,
-                bottom: b.top + CARD_PAD_TOP + 18.0,
+                bottom: b.top + CARD_PAD_TOP + 16.0,
             },
             &self.brush_muted,
         );
 
-        // Body text (.body = 13pt regular, labelColor white @ 85%)
+        // Body text (13pt Regular, #FFFFFF, x14 y32 — 2pt below title)
         self.draw_text(
             &layout.display_text,
             &self.fmt_body,
             D2D_RECT_F {
                 left: b.left + CARD_PAD_X,
-                top: b.top + CARD_PAD_TOP + 30.0,
+                top: b.top + CARD_PAD_TOP + 18.0,
                 right: b.right - CARD_PAD_X,
-                bottom: layout.copy_btn.top - 12.0,
+                bottom: layout.copy_btn.top - 10.0,
             },
             body_brush,
         );
@@ -963,7 +965,7 @@ impl GlassRenderer {
             );
         }
 
-        // Full capsule corner radius (height / 2 = 14pt for 28pt .large buttons)
+        // Concentric corner radius: card 20 - padding 14 = 6
         let rr = layout.reject_btn;
         let reject_pill = windows::Win32::Graphics::Direct2D::D2D1_ROUNDED_RECT {
             rect: D2D_RECT_F {
@@ -972,8 +974,8 @@ impl GlassRenderer {
                 right: rr.right,
                 bottom: rr.bottom,
             },
-            radiusX: 13.0,
-            radiusY: 13.0,
+            radiusX: 6.0,
+            radiusY: 6.0,
         };
         let reject_hovered = hovered_target == HitTarget::Dismiss(item.message_id);
         self.d2d_ctx.FillRoundedRectangle(
@@ -998,7 +1000,7 @@ impl GlassRenderer {
                 right: rr.right,
                 bottom: rr.bottom,
             },
-            &self.brush_white,
+            &self.brush_red,
         );
 
         let cr = layout.copy_btn;
@@ -1009,20 +1011,20 @@ impl GlassRenderer {
                 right: cr.right,
                 bottom: cr.bottom,
             },
-            radiusX: 13.0,
-            radiusY: 13.0,
+            radiusX: 6.0,
+            radiusY: 6.0,
         };
         let copy_hovered = hovered_target == HitTarget::Copy(item.message_id);
         let (copy_bg, copy_fg, copy_label) = if item.copied {
             (
                 if copy_hovered { &self.brush_copied_hover } else { &self.brush_copied_bg },
-                &self.brush_body,
+                &self.brush_green,
                 format!("{SF_CHECKMARK} Copied"),
             )
         } else {
             (
                 if copy_hovered { &self.brush_btn_active_hover } else { &self.brush_btn_active },
-                &self.brush_white,
+                &self.brush_green,
                 format!("{SF_CHECKMARK} Copy"),
             )
         };

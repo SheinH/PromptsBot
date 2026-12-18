@@ -165,7 +165,7 @@ fn relayout_and_position(state: &mut AppState, preserve_scroll_from_top: Option<
     // macOS Notification Center tray alignment: 16 DIP from right edge, 16 DIP from top edge.
     // Right/top transparent shadow padding tucks past the screen border without clipping left/bottom.
     let right_offset = ((16.0 - 32.0) * scale).round() as i32; // card right edge at wa.right - 16
-    let top_margin = ((16.0 - 6.0) * scale).round() as i32;    // header pill top at wa.top + 16
+    let top_margin = ((44.0 - 6.0) * scale).round() as i32;    // measured spec: top 44pt from top of screen
     let x = wa.right - w_px as i32 - right_offset;
     let y = wa.top + top_margin;
 
