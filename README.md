@@ -21,6 +21,10 @@ Preview with mock cards (no Discord setup needed):
 .\target\release\PromptsBot.exe --demo
 ```
 
+## Run on Windows Startup (opt-in)
+- Run `enable-startup.bat` to add `PromptsBot.exe` to your Windows Startup folder (starts hidden in the system tray until a prompt arrives).
+- Run `disable-startup.bat` to remove it from Startup.
+
 ## Updating (opt-in)
 Run `update.bat`:
 - From a **prebuilt release folder**: downloads the latest `PromptsBot.exe` from GitHub Releases and replaces the existing exe.
@@ -29,8 +33,7 @@ Run `update.bat`:
 No silent background auto-updater.
 
 ## Discord Bot Setup
-1. Create an application at [Discord Developer Portal](https://discord.com/developers/applications) → **Bot** → copy the token.
-2. Under **Privileged Gateway Intents**, enable **Message Content Intent** → **Save Changes**.
-3. Under **OAuth2 → URL Generator**, select `bot` scope with permissions: **View Channels**, **Read Message History**, **Add Reactions**.
-4. Invite the bot to your server and copy your `#prompts` Channel ID.
-5. Open `PromptsBot.exe` → paste token and Channel ID in Settings → **Test connection** → **Save**.
+Launch `PromptsBot.exe` — the **Quick Setup** window opens automatically (or click **Setup** / the status indicator in the header):
+1. Click **Dev Portal ↗** → **New Application** → **Bot** → turn ON **Message Content Intent** → **Save Changes** → **Reset Token** → **Copy**, then click **Paste** in PromptsBot.
+2. Click **Invite Bot to Server ↗** (permissions are pre-checked). PromptsBot automatically detects your server and loads your text channels.
+3. Pick your `#prompts` channel from the dropdown (auto-selected if named `#prompts`) and click **Save & Connect**.

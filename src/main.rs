@@ -149,6 +149,8 @@ fn main() -> Result<()> {
         cmd_rx,
     );
 
+    let has_pending = all_prompts.iter().any(|p| !p.copied && !p.dismissed);
+
     let state = AppState {
         hwnd,
         renderer,
@@ -161,7 +163,8 @@ fn main() -> Result<()> {
         scroll_y: 0.0,
         max_scroll_y: 0.0,
         hovered_target: crate::ui::cards::HitTarget::None,
-        popup_visible: settings.popup_visible,
+        popup_visible: has_pending,
+        pinned_open: false,
         muted: settings.muted,
         conn_state: initial_conn,
         channel_id: settings.channel_id,

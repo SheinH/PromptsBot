@@ -1,7 +1,7 @@
 use anyhow::{anyhow, Result};
-use windows::Win32::Foundation::{HANDLE, HWND};
+use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+    CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
 };
 use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 
@@ -42,6 +42,48 @@ pub fn copy_text(hwnd: HWND, text: &str) -> Result<()> {
                 .map_err(|e| anyhow!("SetClipboardData failed: {e}"))?;
         }
         Ok(())
+    })();
+
+    unsafe {
+        let _ = CloseClipboard();
+    }
+    result
+}
+
+/// Read Unicode text from the Windows clipboard (`CF_UNICODETEXT`).
+pub fn read_text(hwnd: HWND) -> Result<String> {
+    let mut opened = false;
+    for attempt in 0..4 {
+        if unsafe { OpenClipboard(hwnd) }.is_ok() {
+            opened = true;
+            break;
+        }
+        if attempt < 3 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+    if !opened {
+        return Err(anyhow!("Clipboard is locked by another application"));
+    }
+
+    let result = (|| -> Result<String> {
+        unsafe {
+            let handle = GetClipboardData(CF_UNICODETEXT)
+                .map_err(|_| anyhow!("Clipboard does not contain text"))?;
+            let hglobal = HGLOBAL(handle.0);
+            let ptr = GlobalLock(hglobal) as *const u16;
+            if ptr.is_null() {
+                return Err(anyhow!("Failed to read clipboard text"));
+            }
+            let mut len = 0usize;
+            while *ptr.add(len) != 0 && len < 65_536 {
+                len += 1;
+            }
+            let slice = std::slice::from_raw_parts(ptr, len);
+            let text = String::from_utf16_lossy(slice);
+            let _ = GlobalUnlock(hglobal);
+            Ok(text)
+        }
     })();
 
     unsafe {

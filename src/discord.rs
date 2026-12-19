@@ -5,7 +5,8 @@ use serenity::async_trait;
 use serenity::builder::GetMessages;
 use serenity::client::{Client, Context, EventHandler};
 use serenity::http::Http;
-use serenity::model::channel::{Message, ReactionType};
+use serenity::model::application::ApplicationFlags;
+use serenity::model::channel::{ChannelType, Message, ReactionType};
 use serenity::model::gateway::Ready;
 use serenity::model::id::{ChannelId, MessageId};
 use serenity::prelude::GatewayIntents;
@@ -14,7 +15,10 @@ use tracing::{error, info, warn};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
-use crate::app::{play_arrival_sound, ConnectionState, UiCommand, WorkerEvent, WM_APP_EVENT};
+use crate::app::{
+    play_arrival_sound, BotProbeResult, ConnectionState, DiscoveredChannel, UiCommand, WorkerEvent,
+    WM_APP_EVENT,
+};
 use crate::prompt::{combine_parts, sanitize_prompt, PromptItem, PromptStatus, SanitizeResult, MAX_ATTACHMENT_BYTES};
 use crate::storage::Storage;
 
@@ -275,16 +279,82 @@ async fn flush_pending_reactions(shared: &Arc<SharedState>, http: &Arc<Http>, ch
     }
 }
 
+async fn check_message_content_intent(http: &Http) -> Option<bool> {
+    let app = http.get_current_application_info().await.ok()?;
+    let flags = app.flags?;
+    let enabled = flags.contains(ApplicationFlags::GATEWAY_MESSAGE_CONTENT)
+        || flags.contains(ApplicationFlags::GATEWAY_MESSAGE_CONTENT_LIMITED);
+    Some(enabled)
+}
+
+async fn probe_bot(token: &str) -> Result<BotProbeResult, String> {
+    let trimmed = token.trim();
+    if trimmed.is_empty() {
+        return Err("Paste your bot token first.".into());
+    }
+    let http = Http::new(trimmed);
+    let me = http
+        .get_current_user()
+        .await
+        .map_err(|_| "Invalid bot token (check that you copied the full token from Bot → Reset Token).".to_string())?;
+
+    let app_id = me.id.get();
+    // Exact permissions bitmask:
+    //   View Channels (1024) + Read Message History (65536) + Add Reactions (64) = 66624
+    let invite_url = format!(
+        "https://discord.com/oauth2/authorize?client_id={app_id}&scope=bot&permissions=66624"
+    );
+    let bot_settings_url = format!("https://discord.com/developers/applications/{app_id}/bot");
+
+    let message_content_intent = check_message_content_intent(&http).await;
+
+    let guilds = http.get_guilds(None, Some(100)).await.unwrap_or_default();
+    let guild_count = guilds.len();
+    let mut channels = Vec::new();
+
+    for guild in &guilds {
+        if let Ok(guild_channels) = http.get_channels(guild.id).await {
+            let mut text_chs: Vec<_> = guild_channels
+                .into_iter()
+                .filter(|c| matches!(c.kind, ChannelType::Text | ChannelType::News))
+                .collect();
+            text_chs.sort_by_key(|c| c.position);
+            for ch in text_chs {
+                channels.push(DiscoveredChannel {
+                    id: ch.id.get(),
+                    guild_name: guild.name.clone(),
+                    channel_name: ch.name,
+                });
+            }
+        }
+    }
+
+    Ok(BotProbeResult {
+        bot_name: me.name.clone(),
+        invite_url,
+        bot_settings_url,
+        message_content_intent,
+        guild_count,
+        channels,
+    })
+}
+
 async fn test_connection(token: &str, channel_id: u64) -> Result<String, String> {
     let http = Http::new(token.trim());
     let me = http
         .get_current_user()
         .await
         .map_err(|e| format!("Invalid bot token or network error: {e}"))?;
+    if check_message_content_intent(&http).await == Some(false) {
+        return Err(
+            "Message Content Intent is OFF — enable it in Discord Dev Portal → Bot → Save Changes."
+                .into(),
+        );
+    }
     let ch = ChannelId::new(channel_id)
         .to_channel(&http)
         .await
-        .map_err(|e| format!("Cannot access channel {channel_id}: {e}"))?;
+        .map_err(|_| format!("Bot can't see channel {channel_id} — invite it to the server or check channel permissions."))?;
     let ch_name = ch
         .guild()
         .map(|g| format!("#{}", g.name))
@@ -293,8 +363,8 @@ async fn test_connection(token: &str, channel_id: u64) -> Result<String, String>
     ChannelId::new(channel_id)
         .messages(&http, GetMessages::new().limit(1))
         .await
-        .map_err(|e| format!("Cannot read message history in {ch_name}: {e}"))?;
-    Ok(format!("Connected as {} → {}", me.name, ch_name))
+        .map_err(|_| format!("Bot can't read message history in {ch_name} — check channel permissions."))?;
+    Ok(format!("Ready! Connected as {} → {}", me.name, ch_name))
 }
 
 pub fn spawn_worker(
@@ -423,6 +493,13 @@ pub fn spawn_worker(
                                         })
                                         .map_err(|e| format!("Invalid bot token: {e}"));
                                     shared_clone.bridge.send(WorkerEvent::InviteUrl(res));
+                                });
+                            }
+                            UiCommand::ProbeBot { token } => {
+                                let shared_clone = shared.clone();
+                                tokio::spawn(async move {
+                                    let res = probe_bot(&token).await;
+                                    shared_clone.bridge.send(WorkerEvent::BotProbe(res));
                                 });
                             }
                             UiCommand::MarkCopied { message_id, react } => {

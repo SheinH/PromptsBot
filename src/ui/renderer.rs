@@ -49,8 +49,8 @@ use crate::app::{format_time, ConnectionState};
 use crate::prompt::{PromptItem, PromptStatus};
 use crate::ui::capture::RegionCapture;
 use crate::ui::cards::{
-    header_buttons, CardLayout, HitTarget, CARD_PAD_TOP, CARD_PAD_X, CORNER_RADIUS, HEADER_HEIGHT,
-    WINDOW_PAD,
+    header_buttons, settings_button, CardLayout, HitTarget, CARD_PAD_TOP, CARD_PAD_X,
+    CORNER_RADIUS, HEADER_HEIGHT, WINDOW_PAD,
 };
 
 const BLUR_HLSL: &str = include_str!("../../shaders/blur.hlsl");
@@ -629,7 +629,7 @@ impl GlassRenderer {
     ) -> Result<()> {
         let hovered_id = match hovered_target {
             HitTarget::Copy(id) | HitTarget::Dismiss(id) | HitTarget::ToggleExpand(id) => Some(id),
-            HitTarget::ToggleHistory | HitTarget::Undo | HitTarget::None => None,
+            HitTarget::ToggleHistory | HitTarget::Undo | HitTarget::OpenSettings | HitTarget::None => None,
         };
         let mut win_rect = RECT::default();
         let _ = unsafe { GetWindowRect(hwnd, &mut win_rect) };
@@ -864,33 +864,82 @@ impl GlassRenderer {
             },
         );
 
-        let dot_brush = match conn_state {
-            ConnectionState::Connected => &self.brush_green,
-            ConnectionState::Connecting => &self.brush_yellow,
-            ConnectionState::Error(_) => &self.brush_red,
-            ConnectionState::Disconnected => &self.brush_grey,
-        };
-        let dot = D2D1_ELLIPSE {
-            point: windows::Win32::Graphics::Direct2D::Common::D2D_POINT_2F {
-                x: width_dip - WINDOW_PAD - 36.0,
-                y: HEADER_HEIGHT * 0.5 + 2.0,
-            },
-            radiusX: 4.0,
-            radiusY: 4.0,
-        };
-        self.d2d_ctx.FillEllipse(&dot, dot_brush);
-
-        self.draw_text(
-            &count.to_string(),
-            &self.fmt_meta_right,
-            D2D_RECT_F {
-                left: width_dip - WINDOW_PAD - 30.0,
-                top: 6.0,
-                right: width_dip - WINDOW_PAD - 12.0,
-                bottom: HEADER_HEIGHT - 2.0,
-            },
-            &self.brush_muted,
+        let settings_r = settings_button(width_dip);
+        let needs_setup = matches!(
+            conn_state,
+            ConnectionState::Disconnected | ConnectionState::Error(_)
         );
+
+        if needs_setup {
+            let setup_pill = windows::Win32::Graphics::Direct2D::D2D1_ROUNDED_RECT {
+                rect: D2D_RECT_F {
+                    left: settings_r.left,
+                    top: settings_r.top,
+                    right: settings_r.right,
+                    bottom: settings_r.bottom,
+                },
+                radiusX: 8.0,
+                radiusY: 8.0,
+            };
+            let fill = if hovered_target == HitTarget::OpenSettings {
+                &self.brush_btn_active_hover
+            } else {
+                &self.brush_btn_active
+            };
+            self.d2d_ctx.FillRoundedRectangle(&setup_pill, fill);
+            self.draw_text(
+                "Setup",
+                &self.fmt_pill,
+                D2D_RECT_F {
+                    left: settings_r.left,
+                    top: settings_r.top,
+                    right: settings_r.right,
+                    bottom: settings_r.bottom,
+                },
+                &self.brush_white,
+            );
+        } else {
+            if hovered_target == HitTarget::OpenSettings {
+                let hover_pill = windows::Win32::Graphics::Direct2D::D2D1_ROUNDED_RECT {
+                    rect: D2D_RECT_F {
+                        left: settings_r.left,
+                        top: settings_r.top,
+                        right: settings_r.right,
+                        bottom: settings_r.bottom,
+                    },
+                    radiusX: 8.0,
+                    radiusY: 8.0,
+                };
+                self.d2d_ctx.FillRoundedRectangle(&hover_pill, &self.brush_btn_hover);
+            }
+            let dot_brush = match conn_state {
+                ConnectionState::Connected => &self.brush_green,
+                ConnectionState::Connecting => &self.brush_yellow,
+                ConnectionState::Error(_) => &self.brush_red,
+                ConnectionState::Disconnected => &self.brush_grey,
+            };
+            let dot = D2D1_ELLIPSE {
+                point: windows::Win32::Graphics::Direct2D::Common::D2D_POINT_2F {
+                    x: width_dip - WINDOW_PAD - 36.0,
+                    y: HEADER_HEIGHT * 0.5 + 2.0,
+                },
+                radiusX: 4.0,
+                radiusY: 4.0,
+            };
+            self.d2d_ctx.FillEllipse(&dot, dot_brush);
+
+            self.draw_text(
+                &count.to_string(),
+                &self.fmt_meta_right,
+                D2D_RECT_F {
+                    left: width_dip - WINDOW_PAD - 30.0,
+                    top: 6.0,
+                    right: width_dip - WINDOW_PAD - 12.0,
+                    bottom: HEADER_HEIGHT - 2.0,
+                },
+                &self.brush_muted,
+            );
+        }
     }
 
     fn dpi_scale_cached(&self) -> f32 {

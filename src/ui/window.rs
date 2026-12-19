@@ -74,6 +74,7 @@ pub struct AppState {
     pub max_scroll_y: f32,
     pub hovered_target: HitTarget,
     pub popup_visible: bool,
+    pub pinned_open: bool,
     pub muted: bool,
     pub conn_state: ConnectionState,
     pub channel_id: Option<u64>,
@@ -163,10 +164,10 @@ fn relayout_and_position(state: &mut AppState, preserve_scroll_from_top: Option<
 
     let w_px = (POPUP_WIDTH_DIP * scale).round() as u32;
     let h_px = (desired_h_dip * scale).round() as u32;
-    // macOS Notification Center tray alignment: 16 DIP from right edge, 16 DIP from top edge.
+    // Align 16 DIP from both the right edge and the top edge of the work area.
     // Right/top transparent shadow padding tucks past the screen border without clipping left/bottom.
     let right_offset = ((16.0 - 32.0) * scale).round() as i32; // card right edge at wa.right - 16
-    let top_margin = ((44.0 - 6.0) * scale).round() as i32;    // measured spec: top 44pt from top of screen
+    let top_margin = ((16.0 - 6.0) * scale).round() as i32;    // header top edge at wa.top + 16
     let x = wa.right - w_px as i32 - right_offset;
     let y = wa.top + top_margin;
 
@@ -187,6 +188,38 @@ fn relayout_and_position(state: &mut AppState, preserve_scroll_from_top: Option<
         let _ = state.renderer.resize(w_px, h_px, scale * 96.0);
         state.needs_recapture = true;
     }
+}
+
+fn toggle_popup(state: &mut AppState) {
+    if state.popup_visible {
+        state.popup_visible = false;
+        state.pinned_open = false;
+        state.show_history = false;
+        unsafe {
+            let _ = ShowWindow(state.hwnd, SW_HIDE);
+        }
+    } else {
+        state.popup_visible = true;
+        state.pinned_open = true;
+        relayout_and_position(state, None);
+        unsafe {
+            let _ = ShowWindow(state.hwnd, SW_SHOWNOACTIVATE);
+        }
+        state.needs_recapture = true;
+        draw_now(state);
+    }
+    let _ = state.cmd_tx.send(UiCommand::SetPopupVisible(state.popup_visible));
+}
+
+fn hide_if_idle(state: &mut AppState) -> bool {
+    if !state.show_history && !state.pinned_open && visible_prompts(state).is_empty() {
+        state.popup_visible = false;
+        unsafe {
+            let _ = ShowWindow(state.hwnd, SW_HIDE);
+        }
+        return true;
+    }
+    false
 }
 
 fn draw_now(state: &mut AppState) {
@@ -229,12 +262,11 @@ fn handle_worker_events(state: &mut AppState) {
                     None
                 };
                 relayout_and_position(state, delta);
+                state.popup_visible = true;
                 state.needs_recapture = true;
                 dirty = true;
-                if state.popup_visible {
-                    unsafe {
-                        let _ = ShowWindow(state.hwnd, SW_SHOWNOACTIVATE);
-                    }
+                unsafe {
+                    let _ = ShowWindow(state.hwnd, SW_SHOWNOACTIVATE);
                 }
             }
             WorkerEvent::Status(s) => {
@@ -383,7 +415,13 @@ unsafe extern "system" fn popup_wndproc(
         }
         WM_APP_TRAY => {
             let event = (lparam.0 & 0xFFFF) as u32;
-            if event == WM_RBUTTONUP || event == WM_LBUTTONUP {
+            if event == WM_LBUTTONUP {
+                APP.with(|cell| {
+                    if let Some(state) = cell.borrow_mut().as_mut() {
+                        toggle_popup(state);
+                    }
+                });
+            } else if event == WM_RBUTTONUP {
                 // Copy state and release RefCell borrow BEFORE TrackPopupMenu runs a nested
                 // message loop (otherwise WM_TIMER / WM_APP_EVENT re-entry panics).
                 let snapshot = APP.with(|cell| {
@@ -403,15 +441,7 @@ unsafe extern "system" fn popup_wndproc(
                 ID_TRAY_TOGGLE_POPUP => {
                     APP.with(|cell| {
                         if let Some(state) = cell.borrow_mut().as_mut() {
-                            state.popup_visible = !state.popup_visible;
-                            let _ = state.cmd_tx.send(UiCommand::SetPopupVisible(state.popup_visible));
-                            if state.popup_visible {
-                                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-                                state.needs_recapture = true;
-                                draw_now(state);
-                            } else {
-                                let _ = ShowWindow(hwnd, SW_HIDE);
-                            }
+                            toggle_popup(state);
                         }
                     });
                 }
@@ -549,9 +579,11 @@ unsafe extern "system" fn popup_wndproc(
                         HitTarget::ToggleHistory => {
                             state.show_history = !state.show_history;
                             state.scroll_y = 0.0;
-                            relayout_and_position(state, None);
-                            state.needs_recapture = true;
-                            draw_now(state);
+                            if !hide_if_idle(state) {
+                                relayout_and_position(state, None);
+                                state.needs_recapture = true;
+                                draw_now(state);
+                            }
                         }
                         HitTarget::OpenSettings => {
                             let tok = state.bot_token.clone();
@@ -569,6 +601,7 @@ unsafe extern "system" fn popup_wndproc(
                                     item.copied = entry.prev_copied;
                                     item.dismissed = entry.prev_dismissed;
                                 }
+                                state.pinned_open = false;
                                 let _ = state.cmd_tx.send(UiCommand::RestorePrompt {
                                     message_id: entry.message_id,
                                     copied: entry.prev_copied,
@@ -607,9 +640,14 @@ unsafe extern "system" fn popup_wndproc(
                                 message_id: id,
                                 react_cross,
                             });
-                            relayout_and_position(state, None);
-                            state.needs_recapture = true;
-                            draw_now(state);
+                            if !state.show_history {
+                                state.pinned_open = false;
+                            }
+                            if !hide_if_idle(state) {
+                                relayout_and_position(state, None);
+                                state.needs_recapture = true;
+                                draw_now(state);
+                            }
                         }
                         HitTarget::Copy(id) => {
                             let mut copied_ok = false;
@@ -636,9 +674,14 @@ unsafe extern "system" fn popup_wndproc(
                                 }
                             }
                             if copied_ok {
-                                relayout_and_position(state, None);
-                                state.needs_recapture = true;
-                                draw_now(state);
+                                if !state.show_history {
+                                    state.pinned_open = false;
+                                }
+                                if !hide_if_idle(state) {
+                                    relayout_and_position(state, None);
+                                    state.needs_recapture = true;
+                                    draw_now(state);
+                                }
                             }
                         }
                         HitTarget::None => {}

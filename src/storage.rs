@@ -9,6 +9,7 @@ use crate::prompt::{PromptItem, PromptStatus};
 pub struct AppSettings {
     pub channel_id: Option<u64>,
     pub muted: bool,
+    #[allow(dead_code)]
     pub popup_visible: bool,
     pub checkpoint_message_id: Option<u64>,
     #[allow(dead_code)]

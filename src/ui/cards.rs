@@ -35,6 +35,7 @@ pub enum HitTarget {
     ToggleExpand(u64),
     ToggleHistory,
     Undo,
+    OpenSettings,
     None,
 }
 
@@ -171,6 +172,17 @@ pub fn header_buttons(width_dip: f32) -> (RectF, RectF) {
     )
 }
 
+/// Clickable status / Setup button rectangle on the right side of the header pill.
+pub fn settings_button(width_dip: f32) -> RectF {
+    let pill_right = width_dip - WINDOW_PAD;
+    RectF {
+        left: pill_right - 44.0,
+        top: 11.0,
+        right: pill_right - 6.0,
+        bottom: HEADER_HEIGHT - 7.0,
+    }
+}
+
 pub fn hit_test(layouts: &[CardLayout], x: f32, y: f32, width_dip: f32, header_h: f32) -> HitTarget {
     if y < header_h {
         let (undo_rect, hist_rect) = header_buttons(width_dip);
@@ -179,6 +191,9 @@ pub fn hit_test(layouts: &[CardLayout], x: f32, y: f32, width_dip: f32, header_h
         }
         if hist_rect.contains(x, y) {
             return HitTarget::ToggleHistory;
+        }
+        if settings_button(width_dip).contains(x, y) {
+            return HitTarget::OpenSettings;
         }
         return HitTarget::None;
     }
@@ -213,8 +228,12 @@ mod tests {
         let uy = (undo_r.top + undo_r.bottom) * 0.5;
         let hx = (hist_r.left + hist_r.right) * 0.5;
         let hy = (hist_r.top + hist_r.bottom) * 0.5;
+        let set_r = settings_button(width);
+        let sx = (set_r.left + set_r.right) * 0.5;
+        let sy = (set_r.top + set_r.bottom) * 0.5;
         assert_eq!(hit_test(&[], ux, uy, width, HEADER_HEIGHT), HitTarget::Undo);
         assert_eq!(hit_test(&[], hx, hy, width, HEADER_HEIGHT), HitTarget::ToggleHistory);
+        assert_eq!(hit_test(&[], sx, sy, width, HEADER_HEIGHT), HitTarget::OpenSettings);
         assert_eq!(hit_test(&[], 40.0, 20.0, width, HEADER_HEIGHT), HitTarget::None);
     }
 }
